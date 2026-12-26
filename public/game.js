@@ -10,7 +10,7 @@ const dot = (s) => { const d = el('span', 'dot'); d.style.background = V.COL[s];
 /* ---------- state ---------- */
 const G = { me: 0, mode: 'coop', round: 1, phase: 'idle', cd: 0, left: 0, wall: 0, wins: 3, grid: [], pots: new Map(), flames: [], foes: new Map(), ups: new Map(), pl: new Map(), fall: new Map(), solo: null, acc: 0, time: 0, shake: 0, dirty: true, room: null };
 const P = { x: 0, z: 0, f: 0, mv: 0, sentAt: 0, last: '', on: false }; // me, moved here without waiting for the network
-const L = { yaw: 0, pitch: .64, idle: 9, top: false, want: false, k: 0, ref: null, base: 0, hold: 0, spin: 0 }; // ref, base: see steer()
+const L = { yaw: 0, pitch: .46, idle: 9, top: false, want: false, k: 0, follow: +(store('ep.follow') ?? 1), mouse: +(store('ep.mouse') ?? 1) }; // follow, mouse: the player's own settings
 const turn = (a) => Math.atan2(Math.sin(a), Math.cos(a)); // shortest way round
 let view = 'home', tmpN = 0;
 const setView = (v) => { view = v; document.body.dataset.view = v; if (v !== 'play') document.pointerLockElement && document.exitPointerLock(); if (v === 'home') { loadRooms(); G.room = null; } };
@@ -50,7 +50,7 @@ const EV = {
     clear(); Object.assign(G, { mode: e.mode, round: e.round, phase: e.phase, cd: e.timer, left: e.left, wall: e.wall, wins: e.wins, dirty: true, grid: [...e.grid].map(Number) });
     for (const p of e.pl) if (!p.gone) { const [lives, pts, pots, reach, speed] = p.st; G.pl.set(p.s, { n: p.n, g: V.makeHero(p.s, p.s === G.me ? '' : p.n), alive: p.a, w: p.w, lives, pts, pots, reach, speed, inv: 0, buf: [], x: p.x, z: p.z }); }
     e.pots.forEach(addPot); e.foes.forEach(([id, kind, x, z]) => { const g = V.makeFoe(kind); g.position.set(x, 0, z); G.foes.set(id, { g, kind, buf: [], x, z }); }); e.ups.forEach((u) => addUp(...u));
-    const m = e.pl.find((p) => p.s === G.me); if (m) { Object.assign(P, { x: m.x, z: m.z, f: m.f, mv: 0, on: m.a, last: '' }); L.yaw = m.f; L.pitch = .64; L.idle = 9; L.ref = null; L.spin = 0; sm.set(P.x, 0, P.z); } L.top = P.on ? L.want : true;
+    const m = e.pl.find((p) => p.s === G.me); if (m) { Object.assign(P, { x: m.x, z: m.z, f: m.f, mv: 0, on: m.a, last: '' }); L.yaw = m.f; L.pitch = .46; L.idle = 9; sm.set(P.x, 0, P.z); } L.top = P.on ? L.want : true;
     if (view !== 'play') { setView('play'); if (!coarse && !document.pointerLockElement) note('Click the game to look around with the mouse.', 5000); } if (e.why === 'round') { $('sTw').hidden = e.mode !== 'versus'; G.said = 9; }
   },
   go() { G.phase = 'play'; toast('Go!', .8); tone(520, 1040, .25, 'triangle', .2); },
@@ -122,7 +122,7 @@ setInterval(loadRooms, 8000); document.addEventListener('visibilitychange', load
 
 /* ---------- input ---------- */
 const K = {}, joy = { x: 0, y: 0, id: null }; let locked = false, lookId = null, lx = 0, ly = 0; const vw = $('view');
-const swing = (a) => { L.yaw += a; L.base += a; L.idle = 0; }, look = (dx, dy) => { swing(-dx * .0032); L.pitch = clamp(L.pitch + dy * .0026, .25, 1.2); }, flip = () => { L.top = !L.top; if (P.on) L.want = L.top; };
+const swing = (a) => { L.yaw += a; L.idle = 0; }, look = (dx, dy) => { dx *= L.mouse; dy *= L.mouse; swing(-dx * .0028); L.pitch = clamp(L.pitch + dy * .0022, .1, 1.2); }, flip = () => { L.top = !L.top; if (P.on) L.want = L.top; };
 addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey || view !== 'play') return; if (/^(Space|Arrow)/.test(e.code)) e.preventDefault(); if (e.repeat) return; K[e.code] = 1; if (e.code === 'Space') dropPot(); if (e.code === 'KeyV') flip(); if (e.code === 'KeyM') { mute = !mute; store('ep.mute', mute ? '1' : '0'); toast(mute ? 'Sound off' : 'Sound on', 1); } });
 addEventListener('keyup', (e) => { K[e.code] = 0; }); addEventListener('blur', () => { for (const k in K) K[k] = 0; }); document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === vw; if (locked) note(''); });
 function lock() { if (coarse) return; try { vw.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ } }
@@ -138,36 +138,32 @@ function dropPot() {
   const m = mine(), i = ci(P.x), j = cj(P.z); if (!P.on || !m || G.phase !== 'play' || at(i, j) || potAt(i, j) || [...G.pots.values()].filter((p) => p.o === G.me).length >= m.pots) return;
   addPot({ id: 'tmp' + tmpN++, i, j, r: m.reach, o: G.me, t: CFG.fuse, tmp: performance.now() }); m.g.duck = .25; tone(190, 120, .12, 'triangle', .25); report(); send({ t: 'd', i, j }); board(); // shown at once; the room confirms it
 }
-/** Which way to run. The camera swings while a key is held, so the direction is fixed when the key goes down: holding "right" runs
- *  straight to that side instead of in circles. Pressing something else counts from where the camera looks at that moment. */
-function steer(a, dt) {
-  if (L.top) { L.ref = null; return a; }
-  if (L.ref === null || Math.abs(turn(a - L.ref)) > .6) { L.ref = a; L.base = L.yaw; L.hold = 0; if (L.idle > .5) { const d = L.base + a, q = Math.round(d / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(d - q) < .45) L.base += q - d; } } // lines up with the lanes, unless the mouse is steering
-  L.hold += dt; return L.base + a;
-}
-/** Keeps the camera behind the player. It waits a moment first, so a quick sidestep does not swing the view, and stays put when a wall blocks the way. */
-function chase(dir, moving, dt) {
-  const d = dir === null ? 0 : turn(dir - L.yaw), go = moving && Math.abs(d) > .002 && L.hold > (Math.abs(d) > 2.4 && !L.spin ? .22 : .07);
-  L.spin = go ? Math.min(1, L.spin + dt * 7) : 0; if (go) L.yaw += clamp(d * (1 - Math.exp(-dt * 7)), -dt * 5.5, dt * 5.5) * L.spin;
-  if (moving && L.idle > 2) L.pitch += (.64 - L.pitch) * Math.min(1, dt * 1.5);
+/** Chase camera, as in open-world games. You always run relative to the camera, and it glides round behind the way you are really moving:
+ *  sideways bends your path into a curve, straight back runs towards the camera, and along a wall it lines up with the wall. The mouse always wins. */
+function chase(vx, vz, share, dt) {
+  const free = clamp((L.idle - .7) / .6, 0, 1); if (share < .3 || !free) return;
+  const d = turn(Math.atan2(-vx, -vz) - L.yaw); L.yaw += Math.sin(d) * (Math.abs(d) > 2.6 ? .4 : 1) * 2.3 * L.follow * share * free * dt;
+  if (L.idle > 2) L.pitch += (.46 - L.pitch) * Math.min(1, dt * 1.2);
 }
 function stepMe(dt) {
   let f = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0) - joy.y, r = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0) + joy.x; const n = Math.hypot(f, r); if (n > 1) { f /= n; r /= n; }
   if (K.KeyQ || K.KeyE) swing(((K.KeyQ ? 1 : 0) - (K.KeyE ? 1 : 0)) * dt * 2.4); L.idle += dt; const go = P.on && G.phase !== 'count' && G.phase !== 'idle', m = go ? Math.min(1, n) : 0; P.mv += (m - P.mv) * Math.min(1, dt * 12); if (!P.on) return;
-  const x0 = P.x, z0 = P.z, sp = mine()?.speed ?? CFG.speed; let dir = null;
-  if (m > .05) { dir = steer(Math.atan2(-r, f), dt); P.x -= Math.sin(dir) * m * sp * dt; P.z -= Math.cos(dir) * m * sp * dt; P.f += turn(dir - P.f) * Math.min(1, dt * 13); } else { L.ref = null; L.hold = 0; }
+  const x0 = P.x, z0 = P.z, sp = mine()?.speed ?? CFG.speed;
+  if (m > .05) { // the body turns towards where you steer and runs where it faces, so turns are round and not jerky
+    const d = turn((L.top ? 0 : L.yaw) + Math.atan2(-r, f) - P.f); P.f = turn(P.f + clamp(d * (1 - Math.exp(-dt * 16)), -dt * 15, dt * 15)); const go = P.mv * Math.max(.25, Math.cos(turn(d))) * sp * dt; P.x -= Math.sin(P.f) * go; P.z -= Math.cos(P.f) * go;
+  }
   for (const p of G.pots.values()) if (p.inside && Math.max(Math.abs(P.x - wx(p.i)), Math.abs(P.z - wz(p.j))) > 1.5) p.inside = false;
   [P.x, P.z] = slide((i, j) => { if (at(i, j)) return true; const p = potAt(i, j); return !!p && !p.inside; }, P.x, P.z);
-  chase(dir, dir !== null && -(P.x - x0) * Math.sin(dir) - (P.z - z0) * Math.cos(dir) > m * sp * dt * .35, dt);
+  if (m > .05 && !L.top) chase(P.x - x0, P.z - z0, Math.min(1, Math.hypot(P.x - x0, P.z - z0) / (sp * dt)), dt);
   const now = performance.now(), k = P.x.toFixed(2) + P.z.toFixed(2) + (P.mv > .1); if (go && now - P.sentAt > 48 && (k !== P.last || now - P.sentAt > 1000)) { P.last = k; report(); }
 }
 
 /* ---------- camera and mini map ---------- */
-const eye = new T.Vector3(), tgt = new T.Vector3(), sm = new T.Vector3(), e2 = new T.Vector3(), t2 = new T.Vector3(); let camD = 6.6;
+const eye = new T.Vector3(), tgt = new T.Vector3(), sm = new T.Vector3(), e2 = new T.Vector3(), t2 = new T.Vector3(); let camD = 5.9;
 function stepCam(dt) {
   if (view !== 'play') { const a = calm ? .6 : G.time * .08 + .6; V.cam.position.set(Math.sin(a) * 17, 10, Math.cos(a) * 17); V.cam.lookAt(0, 0, 0); return; }
-  L.k += ((L.top ? 1 : 0) - L.k) * Math.min(1, dt * 6); let o = P; if (!P.on) for (const p of G.pl.values()) if (p.alive) { o = p; break; } const q = Math.min(1, dt * (P.on ? 14 : 5)); sm.x += (o.x - sm.x) * q; sm.z += (o.z - sm.z) * q;
-  const cp = Math.cos(L.pitch), sp = Math.sin(L.pitch), dx = Math.sin(L.yaw) * cp, dz = Math.cos(L.yaw) * cp; let want = 6.6;
+  L.k += ((L.top ? 1 : 0) - L.k) * Math.min(1, dt * 6); V.widen(calm || L.top || !P.on ? 0 : P.mv * 5, dt); let o = P; if (!P.on) for (const p of G.pl.values()) if (p.alive) { o = p; break; } const q = Math.min(1, dt * (P.on ? 10 : 5)); sm.x += (o.x - sm.x) * q; sm.z += (o.z - sm.z) * q;
+  const cp = Math.cos(L.pitch), sp = Math.sin(L.pitch), dx = Math.sin(L.yaw) * cp, dz = Math.cos(L.yaw) * cp; let want = 5.9;
   for (let d = 1; d < want; d += .2) { const x = sm.x + dx * d, z = sm.z + dz * d; if (Math.abs(x) < W - 2 && Math.abs(z) < H - 2 && at(ci(x), cj(z)) && 1.5 + sp * d < 1.8) { want = Math.max(1.6, d - .3); break; } } camD += (want - camD) * Math.min(1, dt * (want < camD ? 16 : 4));
   tgt.set(sm.x - Math.sin(L.yaw) * 1.4, 1.5, sm.z - Math.cos(L.yaw) * 1.4); eye.set(sm.x + dx * camD, 1.5 + sp * camD, sm.z + dz * camD); const far = Math.max(24, 24 * 1.25 / V.cam.aspect); e2.set(0, far, far * .28); t2.set(0, 0, .6); eye.lerp(e2, L.k); tgt.lerp(t2, L.k);
   if (G.shake > 0 && !calm) { const s = G.shake * G.shake * .3; eye.x += rnd(s, -s); eye.y += rnd(s, -s); eye.z += rnd(s, -s); } V.cam.position.copy(eye); V.cam.lookAt(tgt);
@@ -200,12 +196,15 @@ function step(dt) {
   V.boom.intensity *= Math.exp(-dt * 7); V.stepParts(dt); stepCam(dt); G.shake = Math.max(0, G.shake - dt * 2); if (toastT > 0 && (toastT -= dt) <= 0) $('toast').style.opacity = 0;
 }
 const draw = () => { V.render(); if (view === 'play') drawMap(); };
-setInterval(() => { $('net').textContent = G.solo || net.closed || !net.rtt ? '' : Math.round(net.rtt) + ' ms' + (net.way ? ', backup link' : ''); }, 1000);
+let frames = 0, fps = 0; setInterval(() => { const on = !G.solo && !net.closed; $('fps').textContent = fps ? 'FPS ' + fps : ''; $('ping').textContent = on && net.rtt ? 'Ping ' + Math.round(net.rtt) + ' ms' : ''; $('way').textContent = on && net.way ? 'Backup link' : ''; }, 500);
+{ let t0 = performance.now(); setInterval(() => { const t = performance.now(); fps = Math.round(frames * 1000 / (t - t0)); frames = 0; t0 = t; }, 1000); }
+for (const [id, k] of [['sFollow', 'follow'], ['sMouse', 'mouse']]) { $(id).value = L[k]; $(id).oninput = (e) => { L[k] = +e.target.value; store('ep.' + k, L[k]); }; }
+$('opt').onclick = (e) => { $('opts').hidden = !$('opts').hidden; e.currentTarget.blur(); }; for (const id of ['sFollow', 'sMouse']) $(id).onchange = (e) => e.target.blur();
 /** A courtyard to look at behind the menu. */
 function showcase() { const s = new Sim({ mode: 'coop', wins: 1, lives: 3, foes: true, players: [0, 1, 2, 3].map((k) => ({ slot: k, name: '' })) }), e = s.full(); clock.best = null; G.grid = [...e.grid].map(Number); G.dirty = true; G.phase = 'idle'; for (const p of e.pl) G.pl.set(p.s, { n: '', g: V.makeHero(p.s, ''), alive: true, buf: [], x: p.x, z: p.z, f: Math.PI, speed: 5 }); e.foes.forEach(([id, kind, x, z]) => { const g = V.makeFoe(kind); g.position.set(x, 0, z); G.foes.set(id, { g, kind, buf: [], x, z }); }); }
 const game = window.emberpot = { G, P, L, K, net, step, draw, dropPot, paused: false, get view() { return view; } };
 let last = performance.now(), slow = 0, seen = 0;
-function loop(t) { requestAnimationFrame(loop); const raw = t - last, dt = Math.min(.05, raw / 1000); last = t; if (game.paused) return; step(dt); draw(); if (raw < 250 && ++seen > 60) { slow += raw; if (seen >= 180) { if (slow / 120 > 24) V.lighter(); seen = 0; slow = 0; } } }
+function loop(t) { requestAnimationFrame(loop); const raw = t - last, dt = Math.min(.05, raw / 1000); last = t; if (game.paused) return; frames++; step(dt); draw(); if (raw < 250 && ++seen > 60) { slow += raw; if (seen >= 180) { if (slow / 120 > 24) V.lighter(); seen = 0; slow = 0; } } }
 showcase(); $('name').value = store('ep.name') ?? ''; loadRooms();
 { const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z]{5}$/.test(c)) { $('code').value = c; if (sess('ep.room') === c) connect(c, false); else { $('msg').textContent = `You are invited to room ${c}. Enter your name and press Join.`; (store('ep.name') ? $('joinF').querySelector('button') : $('name')).focus(); } } }
 requestAnimationFrame(loop);

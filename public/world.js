@@ -5,14 +5,16 @@ export { T };
 export const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
 export const COL = ['#d93a2b', '#2b63d0', '#8b3cc0', '#2a3436'], HAT = ['#f0c55f', '#9cc9f5', '#dcb0f5', '#eef0ea'];
 export const ren = new T.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
-let ratio = Math.min(devicePixelRatio || 1, 2); ren.setPixelRatio(ratio); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
+let wide = 0, ratio = Math.min(devicePixelRatio || 1, 2); ren.setPixelRatio(ratio); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
 export const scene = new T.Scene(), cam = new T.PerspectiveCamera(62, 1, .1, 220); scene.fog = new T.Fog('#f9c9a0', 34, 95);
 scene.add(new T.HemisphereLight('#fff1dc', '#3f8f8a', 1.7));
 const sun = new T.DirectionalLight('#ffe2b0', 3); sun.position.set(-14, 24, 10); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 60 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03; scene.add(sun);
 export const boom = new T.PointLight('#ff8a3a', 0, 16, 1.4); boom.position.y = 1.6; scene.add(boom);
 /** Slow computer: fewer pixels first, then no shadows. */
 export function lighter() { if (ratio > 1) ratio = 1; else if (ratio > .8) ratio = .8; else if (sun.castShadow) { sun.castShadow = false; } else if (ratio > .6) ratio = .6; else return; ren.setPixelRatio(ratio); size(); }
-export function size() { const w = innerWidth, h = innerHeight; ren.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 74 : 62; cam.updateProjectionMatrix(); }
+export function size() { const w = innerWidth, h = innerHeight; ren.setSize(w, h, false); cam.aspect = w / h; cam.fov = (w < h ? 74 : 60) + wide; cam.updateProjectionMatrix(); }
+/** The view opens up a little at a run. */
+export function widen(to, dt) { const w = wide + (to - wide) * Math.min(1, dt * 4); if (Math.abs(w - wide) < .005) return; cam.fov += w - wide; wide = w; cam.updateProjectionMatrix(); }
 addEventListener('resize', size); size();
 
 const mat = (c, o = {}) => new T.MeshStandardMaterial({ color: c, roughness: .75, ...o });

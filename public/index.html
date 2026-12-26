@@ -12,9 +12,10 @@
 <div id="hud">
   <div id="hurt"></div>
   <div id="left"><div id="board"></div><div id="stats"><span>Pots <b id="sP">1</b></span><span>Reach <b id="sR">2</b></span><span id="sTw">Walls close in <b id="sT">120</b></span></div></div>
-  <div id="right"><canvas id="map" width="300" height="300" aria-label="Mini map"></canvas><div id="net"></div><button id="quit">Leave</button></div>
+  <div id="right"><canvas id="map" width="300" height="300" aria-label="Mini map"></canvas><div id="net"><b id="fps"></b><b id="ping"></b><b id="way"></b></div><div id="btns"><button id="opt">Camera</button><button id="quit">Leave</button></div>
+    <div id="opts" hidden><label for="sFollow">Camera follow</label><input id="sFollow" type="range" min="0" max="2" step="0.1"><label for="sMouse">Mouse speed</label><input id="sMouse" type="range" min="0.3" max="2.5" step="0.1"></div></div>
   <div id="toast" class="big" role="status"></div>
-  <div id="help">WASD run, mouse look, Space or click drop pot, V camera, M sound, Esc free mouse</div>
+  <div id="help">WASD run, mouse look, Space or click drop pot, V top view, M sound, Esc free mouse</div>
   <div id="touch"><div id="stick"><div id="knob"></div></div><button id="bView">View</button><button id="bDrop">Drop pot</button></div>
 </div>
 <div id="note" role="status" hidden></div>
