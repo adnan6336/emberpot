@@ -33,3 +33,7 @@ The game switches by itself: WebSocket first, then one long web answer ("stream"
 | `server/room.mjs`, `server/worker.mjs` | Rooms, seats, host settings, the list of open rooms |
 
 Raise `VER` in `public/sim.js` when you change rules or messages, so that old open tabs are told to reload. three.js is included under the MIT licence; the Lilita One and Outfit fonts under the SIL Open Font License.
+
+## Second game: Hushmarket
+
+Lives at `/hush/` on the same address. Up to 4 players hide among 44 villagers; each secretly hunts another by outfit, and computer hunters can fill empty seats. It has its own rules (`public/hush/sim.js`), town and crowd (`public/hush/world.js`) and player side (`public/hush/game.js`). The rooms, the public list and the backup links are shared: `server/hush.mjs` holds what differs. The server never tells a browser which villager is a player.

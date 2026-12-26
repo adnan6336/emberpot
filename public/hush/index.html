@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Hushmarket</title>
+<meta name="description" content="A hidden-target game for up to 4 players. Blend in with the market crowd, find your target by their outfit, and tag them before your own hunter finds you.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3 30 20H2z' fill='%23e9bf5a'/><circle cx='16' cy='20' r='8' fill='%23c8372d'/><circle cx='13' cy='20' r='1.6' fill='%23fff'/><circle cx='19' cy='20' r='1.6' fill='%23fff'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head><body data-view="home">
+<canvas id="view" aria-label="3D market town"></canvas>
+<div id="hud">
+  <div id="hurt"></div>
+  <div id="left"><div id="clock" class="big">5:00</div><div id="board"></div><div id="feed"></div></div>
+  <div id="right">
+    <div id="card"><img id="tImg" alt=""><div><span>Your target</span><b id="tTxt"></b><small id="tNote"></small></div></div>
+    <div id="mine"><img id="mImg" alt=""><span id="mTxt"></span></div>
+    <div id="net"><b id="fps"></b><b id="ping"></b><b id="way"></b></div>
+    <div id="btns"><button id="opt">Camera</button><button id="quit">Leave</button></div>
+    <div id="opts" hidden><label for="sFollow">Camera follow</label><input id="sFollow" type="range" min="0" max="2" step="0.1"><label for="sMouse">Mouse speed</label><input id="sMouse" type="range" min="0.3" max="2.5" step="0.1"></div>
+  </div>
+  <div id="toast" class="big" role="status"></div><div id="sub"></div>
+  <div id="mid"><canvas id="comp" width="260" height="260" aria-label="Target compass"></canvas><div id="heat"></div><div id="calmW"><span>Calm</span><i><u id="calm"></u></i></div></div>
+  <div id="keys"><span id="kTag"><kbd>Space</kbd> Tag</span><span id="kRest"><kbd>E</kbd> <em id="restT">Blend in</em></span><span id="kPow"><kbd>Q</kbd> <em id="powT"></em></span><span><kbd>Shift</kbd> Run</span></div>
+  <div id="touch"><div id="stick"><div id="knob"></div></div><button id="bRun">Run</button><button id="bRest">Blend</button><button id="bPow">Power</button><button id="bTag">Tag</button></div>
+</div>
+<div id="note" role="status" hidden></div>
+<main id="menu">
+  <section data-for="home">
+    <h1>Hushmarket</h1>
+    <p id="msg">Walk like a villager. Find your target in the crowd by their outfit. Someone is looking for you too.</p>
+    <label for="name">Your name</label><input id="name" maxlength="14" autocomplete="nickname" spellcheck="false">
+    <button id="create" class="main">Create a room</button>
+    <form id="joinF"><input id="code" maxlength="5" placeholder="Room code" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></form>
+    <button id="solo" class="soft">Practise against computer hunters</button>
+    <h2>Your character</h2><div class="pow" data-pow></div>
+    <h2>Open rooms</h2><div id="rooms"></div>
+  </section>
+  <section data-for="room">
+    <div class="row"><div><span class="small">Room code</span><div id="rCode" class="big"></div></div><button id="copy">Copy invite link</button></div>
+    <div id="seats"></div>
+    <h2>Your character</h2><div class="pow" data-pow></div>
+    <div id="set">
+      <label>Match length<select id="oMins"><option value="3">3 minutes</option><option value="5">5 minutes</option><option value="8">8 minutes</option></select></label>
+      <label>Empty seats<select id="oBots"><option value="1">Computer hunters</option><option value="">Leave empty</option></select></label>
+      <label>Who can join<select id="oOpen"><option value="">Only with the code</option><option value="1">Anyone, show in open rooms</option></select></label>
+    </div>
+    <p id="rMsg" class="small"></p>
+    <button id="start" class="main">Start the match</button><button id="leave" class="soft">Leave room</button>
+  </section>
+  <section data-for="end"><h1 id="eT"></h1><p id="eP"></p><div id="eL"></div><button id="again" class="main">Back to the room</button><button id="eLeave" class="soft">Leave</button></section>
+</main>
+<script type="module" src="game.js"></script>
+</body></html>

@@ -29,11 +29,12 @@ const WAYS = ['socket', 'stream', 'poll'], PATIENCE = [5000, 7000, 10000]; // be
 const keep = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch { return null; } };
 export class Net {
   way = 0; proved = -1; ws = null; closed = true; tries = 0; code = ''; rtt = 0; ping = 0; seated = false;
-  constructor(on) { this.on = on; this.pid = keep('ep.pid') || secret(); keep('ep.pid', this.pid); this.way = clamp3(+(keep('ep.way') ?? 0)); const f = new URLSearchParams(location.search).get('link'); if (WAYS.includes(f)) { this.way = WAYS.indexOf(f); this.force = true; } }
+  /** @param o {path, ver, key} for another game on the same server */
+  constructor(on, { path = '', ver = VER, key = 'ep' } = {}) { this.on = on; this.path = path; this.ver = ver; this.key = key; this.pid = keep(key + '.pid') || secret(); keep(key + '.pid', this.pid); this.way = clamp3(+(keep(key + '.way') ?? 0)); const f = new URLSearchParams(location.search).get('link'); if (WAYS.includes(f)) { this.way = WAYS.indexOf(f); this.force = true; } }
   get wayName() { return WAYS[this.way]; }
   connect(code, name, create = false, open = false) {
-    this.code = code; this.closed = false; const way = this.way, base = `${location.host}/ws/${code}`, tls = location.protocol === 'https:'; let ws;
-    try { ws = WAYS[way] === 'socket' ? new WebSocket(`${tls ? 'wss' : 'ws'}://${base}?` + new URLSearchParams({ pid: this.pid, v: VER, name, create: create ? '1' : '', open: open ? '1' : '' })) : new WebLink(`${location.protocol}//${base}/web`, WAYS[way], { pid: this.pid, v: VER, name, create: create ? '1' : '', open: open ? '1' : '' }); }
+    this.code = code; this.closed = false; const way = this.way, base = `${location.host}${this.path}/ws/${code}`, tls = location.protocol === 'https:'; let ws;
+    try { ws = WAYS[way] === 'socket' ? new WebSocket(`${tls ? 'wss' : 'ws'}://${base}?` + new URLSearchParams({ pid: this.pid, v: this.ver, name, create: create ? '1' : '', open: open ? '1' : '' })) : new WebLink(`${location.protocol}//${base}/web`, WAYS[way], { pid: this.pid, v: this.ver, name, create: create ? '1' : '', open: open ? '1' : '' }); }
     catch { ws = { readyState: 3, close() {}, send() {} }; setTimeout(() => end(), 0); }
     this.ws = ws; clearInterval(this.ping); let live = false, gone = false, quiet = 0; const limit = setTimeout(() => end(), PATIENCE[way]), off = () => { gone = true; clearTimeout(limit); ws.onmessage = ws.onclose = null; };
     const end = () => { // closed, refused or silent
@@ -44,7 +45,7 @@ export class Net {
     ws.onmessage = (e) => {
       if (gone || this.ws !== ws) return; // late messages after leaving must not bring the room back
       quiet = 0; let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (!live) { live = true; clearTimeout(limit); this.tries = 0; this.proved = way; keep('ep.way', way); const beat = () => { if (++quiet > 6) end(); else this.send({ t: 'ping', at: Math.round(performance.now()) }); }; this.ping = setInterval(beat, 2000); beat(); }
+      if (!live) { live = true; clearTimeout(limit); this.tries = 0; this.proved = way; keep(this.key + '.way', way); const beat = () => { if (++quiet > 6) end(); else this.send({ t: 'ping', at: Math.round(performance.now()) }); }; this.ping = setInterval(beat, 2000); beat(); }
       if (m.t === 'pong') { const r = performance.now() - m.at; this.rtt = this.rtt ? this.rtt * .6 + r * .4 : r; return; }
       if (m.t === 'bye') { off(); clearInterval(this.ping); if (m.why === 'taken') { this.connect(roomCode(), name, true, open); return; } this.closed = true; this.seated = false; try { ws.close(); } catch { /* gone */ } }
       if (m.t === 'you') this.seated = true; this.on(m);
