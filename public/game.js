@@ -10,7 +10,8 @@ const dot = (s) => { const d = el('span', 'dot'); d.style.background = V.COL[s];
 /* ---------- state ---------- */
 const G = { me: 0, mode: 'coop', round: 1, phase: 'idle', cd: 0, left: 0, wall: 0, wins: 3, grid: [], pots: new Map(), flames: [], foes: new Map(), ups: new Map(), pl: new Map(), fall: new Map(), solo: null, acc: 0, time: 0, shake: 0, dirty: true, room: null };
 const P = { x: 0, z: 0, f: 0, mv: 0, sentAt: 0, last: '', on: false }; // me, moved here without waiting for the network
-const L = { yaw: 0, pitch: .64, idle: 9, top: false, want: false, k: 0 };
+const L = { yaw: 0, pitch: .64, idle: 9, top: false, want: false, k: 0, ref: null, base: 0, hold: 0, spin: 0 }; // ref, base: see steer()
+const turn = (a) => Math.atan2(Math.sin(a), Math.cos(a)); // shortest way round
 let view = 'home', tmpN = 0;
 const setView = (v) => { view = v; document.body.dataset.view = v; if (v !== 'play') document.pointerLockElement && document.exitPointerLock(); if (v === 'home') { loadRooms(); G.room = null; } };
 const mine = () => G.pl.get(G.me), at = (i, j) => cellAt(G.grid, i, j), potAt = (i, j) => { for (const p of G.pots.values()) if (p.i === i && p.j === j) return p; };
@@ -49,7 +50,7 @@ const EV = {
     clear(); Object.assign(G, { mode: e.mode, round: e.round, phase: e.phase, cd: e.timer, left: e.left, wall: e.wall, wins: e.wins, dirty: true, grid: [...e.grid].map(Number) });
     for (const p of e.pl) if (!p.gone) { const [lives, pts, pots, reach, speed] = p.st; G.pl.set(p.s, { n: p.n, g: V.makeHero(p.s, p.s === G.me ? '' : p.n), alive: p.a, w: p.w, lives, pts, pots, reach, speed, inv: 0, buf: [], x: p.x, z: p.z }); }
     e.pots.forEach(addPot); e.foes.forEach(([id, kind, x, z]) => { const g = V.makeFoe(kind); g.position.set(x, 0, z); G.foes.set(id, { g, kind, buf: [], x, z }); }); e.ups.forEach((u) => addUp(...u));
-    const m = e.pl.find((p) => p.s === G.me); if (m) { Object.assign(P, { x: m.x, z: m.z, f: m.f, mv: 0, on: m.a, last: '' }); L.yaw = m.f; L.idle = 0; sm.set(P.x, 0, P.z); } L.top = P.on ? L.want : true;
+    const m = e.pl.find((p) => p.s === G.me); if (m) { Object.assign(P, { x: m.x, z: m.z, f: m.f, mv: 0, on: m.a, last: '' }); L.yaw = m.f; L.pitch = .64; L.idle = 9; L.ref = null; L.spin = 0; sm.set(P.x, 0, P.z); } L.top = P.on ? L.want : true;
     if (view !== 'play') { setView('play'); if (!coarse && !document.pointerLockElement) note('Click the game to look around with the mouse.', 5000); } if (e.why === 'round') { $('sTw').hidden = e.mode !== 'versus'; G.said = 9; }
   },
   go() { G.phase = 'play'; toast('Go!', .8); tone(520, 1040, .25, 'triangle', .2); },
@@ -121,7 +122,7 @@ setInterval(loadRooms, 8000); document.addEventListener('visibilitychange', load
 
 /* ---------- input ---------- */
 const K = {}, joy = { x: 0, y: 0, id: null }; let locked = false, lookId = null, lx = 0, ly = 0; const vw = $('view');
-const look = (dx, dy) => { L.yaw -= dx * .0032; L.pitch = clamp(L.pitch + dy * .0026, .25, 1.2); L.idle = 0; }, flip = () => { L.top = !L.top; if (P.on) L.want = L.top; };
+const swing = (a) => { L.yaw += a; L.base += a; L.idle = 0; }, look = (dx, dy) => { swing(-dx * .0032); L.pitch = clamp(L.pitch + dy * .0026, .25, 1.2); }, flip = () => { L.top = !L.top; if (P.on) L.want = L.top; };
 addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey || view !== 'play') return; if (/^(Space|Arrow)/.test(e.code)) e.preventDefault(); if (e.repeat) return; K[e.code] = 1; if (e.code === 'Space') dropPot(); if (e.code === 'KeyV') flip(); if (e.code === 'KeyM') { mute = !mute; store('ep.mute', mute ? '1' : '0'); toast(mute ? 'Sound off' : 'Sound on', 1); } });
 addEventListener('keyup', (e) => { K[e.code] = 0; }); addEventListener('blur', () => { for (const k in K) K[k] = 0; }); document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === vw; if (locked) note(''); });
 function lock() { if (coarse) return; try { vw.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ } }
@@ -137,15 +138,27 @@ function dropPot() {
   const m = mine(), i = ci(P.x), j = cj(P.z); if (!P.on || !m || G.phase !== 'play' || at(i, j) || potAt(i, j) || [...G.pots.values()].filter((p) => p.o === G.me).length >= m.pots) return;
   addPot({ id: 'tmp' + tmpN++, i, j, r: m.reach, o: G.me, t: CFG.fuse, tmp: performance.now() }); m.g.duck = .25; tone(190, 120, .12, 'triangle', .25); report(); send({ t: 'd', i, j }); board(); // shown at once; the room confirms it
 }
+/** Which way to run. The camera swings while a key is held, so the direction is fixed when the key goes down: holding "right" runs
+ *  straight to that side instead of in circles. Pressing something else counts from where the camera looks at that moment. */
+function steer(a, dt) {
+  if (L.top) { L.ref = null; return a; }
+  if (L.ref === null || Math.abs(turn(a - L.ref)) > .6) { L.ref = a; L.base = L.yaw; L.hold = 0; if (L.idle > .5) { const d = L.base + a, q = Math.round(d / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(d - q) < .45) L.base += q - d; } } // lines up with the lanes, unless the mouse is steering
+  L.hold += dt; return L.base + a;
+}
+/** Keeps the camera behind the player. It waits a moment first, so a quick sidestep does not swing the view, and stays put when a wall blocks the way. */
+function chase(dir, moving, dt) {
+  const d = dir === null ? 0 : turn(dir - L.yaw), go = moving && Math.abs(d) > .002 && L.hold > (Math.abs(d) > 2.4 && !L.spin ? .22 : .07);
+  L.spin = go ? Math.min(1, L.spin + dt * 7) : 0; if (go) L.yaw += clamp(d * (1 - Math.exp(-dt * 7)), -dt * 5.5, dt * 5.5) * L.spin;
+  if (moving && L.idle > 2) L.pitch += (.64 - L.pitch) * Math.min(1, dt * 1.5);
+}
 function stepMe(dt) {
   let f = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0) - joy.y, r = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0) + joy.x; const n = Math.hypot(f, r); if (n > 1) { f /= n; r /= n; }
-  if (K.KeyQ || K.KeyE) { L.yaw += ((K.KeyQ ? 1 : 0) - (K.KeyE ? 1 : 0)) * dt * 2.4; L.idle = 0; } L.idle += dt; const go = P.on && G.phase !== 'count' && G.phase !== 'idle', m = go ? Math.min(1, n) : 0; P.mv += (m - P.mv) * Math.min(1, dt * 12); if (!P.on) return;
-  if (m > .05) {
-    const y = L.top ? 0 : L.yaw, mx = -Math.sin(y) * f + Math.cos(y) * r, mz = -Math.cos(y) * f - Math.sin(y) * r, sp = mine()?.speed ?? CFG.speed; P.x += mx * sp * dt; P.z += mz * sp * dt; const a = Math.atan2(-mx, -mz); P.f += Math.atan2(Math.sin(a - P.f), Math.cos(a - P.f)) * Math.min(1, dt * 13);
-    if (L.idle > 1.2 && !L.top) { const d = Math.atan2(Math.sin(P.f - L.yaw), Math.cos(P.f - L.yaw)); if (Math.abs(d) < 2.4) L.yaw += Math.sin(d) * dt * 1.5; }
-  }
+  if (K.KeyQ || K.KeyE) swing(((K.KeyQ ? 1 : 0) - (K.KeyE ? 1 : 0)) * dt * 2.4); L.idle += dt; const go = P.on && G.phase !== 'count' && G.phase !== 'idle', m = go ? Math.min(1, n) : 0; P.mv += (m - P.mv) * Math.min(1, dt * 12); if (!P.on) return;
+  const x0 = P.x, z0 = P.z, sp = mine()?.speed ?? CFG.speed; let dir = null;
+  if (m > .05) { dir = steer(Math.atan2(-r, f), dt); P.x -= Math.sin(dir) * m * sp * dt; P.z -= Math.cos(dir) * m * sp * dt; P.f += turn(dir - P.f) * Math.min(1, dt * 13); } else { L.ref = null; L.hold = 0; }
   for (const p of G.pots.values()) if (p.inside && Math.max(Math.abs(P.x - wx(p.i)), Math.abs(P.z - wz(p.j))) > 1.5) p.inside = false;
   [P.x, P.z] = slide((i, j) => { if (at(i, j)) return true; const p = potAt(i, j); return !!p && !p.inside; }, P.x, P.z);
+  chase(dir, dir !== null && -(P.x - x0) * Math.sin(dir) - (P.z - z0) * Math.cos(dir) > m * sp * dt * .35, dt);
   const now = performance.now(), k = P.x.toFixed(2) + P.z.toFixed(2) + (P.mv > .1); if (go && now - P.sentAt > 48 && (k !== P.last || now - P.sentAt > 1000)) { P.last = k; report(); }
 }
 
