@@ -42,7 +42,8 @@ export class Net {
       if (n <= (this.proved < 0 ? 6 : 12)) { this.on({ t: 'drop', tries: n, way: WAYS[this.way] }); setTimeout(() => { if (!this.closed && this.ws === ws) this.connect(code, name, create && !this.seated, open); }, this.proved < 0 ? 200 : Math.min(4000, 400 * n)); } else { this.closed = true; this.on({ t: 'lost' }); }
     };
     ws.onmessage = (e) => {
-      if (gone) return; quiet = 0; let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (gone || this.ws !== ws) return; // late messages after leaving must not bring the room back
+      quiet = 0; let m; try { m = JSON.parse(e.data); } catch { return; }
       if (!live) { live = true; clearTimeout(limit); this.tries = 0; this.proved = way; keep('ep.way', way); const beat = () => { if (++quiet > 4) end(); else this.send({ t: 'ping', at: Math.round(performance.now()) }); }; this.ping = setInterval(beat, 3000); beat(); }
       if (m.t === 'pong') { const r = performance.now() - m.at; this.rtt = this.rtt ? this.rtt * .6 + r * .4 : r; return; }
       if (m.t === 'bye') { off(); clearInterval(this.ping); if (m.why === 'taken') { this.connect(roomCode(), name, true, open); return; } this.closed = true; this.seated = false; try { ws.close(); } catch { /* gone */ } }
